@@ -1,0 +1,23 @@
+{
+  "name": "hikari-api-worker",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "typecheck": "cf workers types && tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "deploy": "cf deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "@types/node": "^24.19.5",
+    "cf": "1.4.0",
+    "miniflare": "^5.20261217.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.0.0"
+  }
+}

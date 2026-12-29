@@ -4,6 +4,8 @@
 
 Hikari API 是 Hikari 的轻量后端。它只负责接收 Android 上传的状态 JSON、保存最新状态，并把 raw 字段清洗为博客状态卡片需要的结构化 JSON。
 
+支持 [Cloudflare Workers + D1](worker/README.md) 和 Python / Docker 两种部署方式。两者都提供下表中的接口。Worker 在上传时清洗数据，只将最新的展示字段和地理编码缓存信息写入 D1。本文的 YAML 配置、原始文件存储和本地运行说明适用于 Python 版。
+
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | `POST` | `/hikari/upload` | Android 上传原始状态 |

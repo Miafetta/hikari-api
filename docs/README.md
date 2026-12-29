@@ -4,6 +4,8 @@
 
 Hikari API is a lightweight backend for Hikari. It receives status JSON uploaded by Android, stores the latest status, and cleans raw fields into structured JSON for the blog status card.
 
+Deploy on [Cloudflare Workers with D1](../worker/README.md) or run the Python service locally or in Docker. Both serve the three endpoints below. The Worker normalizes uploads before saving one row of display fields and geocoding cache metadata. The YAML settings, raw file storage and local server instructions on this page apply to Python.
+
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/hikari/upload` | Android raw status upload |
