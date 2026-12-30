@@ -1,9 +1,10 @@
 import { bindings, defineConfig, triggers } from "cf/config";
+import { routing } from "./routing.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // Account-specific IDs and hostnames stay outside the repository.
 const databaseId = process.env.HIKARI_D1_ID;
-const origin = process.env.HIKARI_ROUTE_ORIGIN;
+const { domains, pattern } = routing(process.env);
 const blog = process.env.HIKARI_API_CORS_ORIGINS ?? "";
 
 export default defineConfig({
@@ -13,7 +14,8 @@ export default defineConfig({
     entrypoint,
     workersDev: false,
     previewUrls: false,
-    triggers: origin ? [triggers.fetch({ pattern: origin + "/hikari/*" })] : [],
+    domains,
+    triggers: pattern ? [triggers.fetch({ pattern })] : [],
     observability: {
       enabled: true,
       redactQueryString: true,

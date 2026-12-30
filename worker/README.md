@@ -8,23 +8,7 @@ Worker 提供与 Python 版相同的三个默认接口，Android 和博客都可
 | `GET /hikari/status` | 返回 `online`、`updated_at` 和清洗后的 `data`，响应禁止缓存 |
 | `GET /hikari/health` | 返回 `{"ok":true}`，只检查处理程序是否可用 |
 
-## 从现有服务切换
-
-如果已经部署 Worker 并设置了 `HIKARI_MIGRATION_ORIGIN`，可以直接从第 2 步开始。
-
-1. 在当前已代理的 HTTPS 域名上绑定 `https://api.example.com/hikari/*` 路由。保留原 DNS、源站、WAF 和客户端配置。将 `HIKARI_MIGRATION_ORIGIN` 设为同一来源 `https://api.example.com`，不带路径或结尾斜杠。仅用于同域 Workers Route。确认原服务强制鉴权并使用 HTTPS。
-2. 在 Worker 的 **Settings → Variables and Secrets** 中添加类型为 **Secret** 的变量。先添加可选的高德 Web 服务密钥 `AMAP_KEY`，再将手机当前的上传密钥填入 `HIKARI_API_UPLOAD_TOKEN`，不带 `Bearer `。保存并部署。若原服务配置了设备别名或自定义在线时长，请在切换前设置 `HIKARI_API_OPTIONS`。
-3. 等待一次自动上报或在手机上点击「立即上传」。在 D1 控制台运行下方查询，确认只有一行且最新时间随成功上传变化。通过博客查看状态卡片，检查隐私模式和位置显示。已有防火墙可能限制浏览器直接访问健康检查和状态接口。
-4. 确认正常后将 `HIKARI_MIGRATION_ORIGIN` 清空，并在后续部署中保持为空。确认源站不再需要后，再决定是否停止旧服务。Workers Route 需要保留代理 DNS 记录。
-
-```sql
-SELECT COUNT(*) AS rows, datetime(MAX(received_ms) / 1000, 'unixepoch') AS latest_utc
-FROM hikari_status;
-```
-
-过渡期内，仅当 D1 为空、上传密钥未设置且来源完全匹配时，Worker 才把上传交给旧服务鉴权。配置密钥后，错误密钥直接返回 401。首次成功写入前，状态读取仍走旧服务。第一条记录写入后，上传和读取均由 Worker 处理，缺少密钥或存储故障返回 503。普通独立部署留空过渡来源，空库返回离线状态。
-
-如需回退，先确认旧服务、密钥及隐私设置可用。将当前状态安全同步到旧服务或清空旧状态，再移除这条 Worker 路由。切换后旧服务不会继续接收副本，直接回退可能重新展示过期数据。
+推荐使用 [Worker Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。它覆盖整个主机名，请使用专用域名并核对 DNS 和现有路由，避免影响其他服务。`HIKARI_CUSTOM_DOMAIN` 只填主机名，不能包含协议、端口、路径或通配符。与 `HIKARI_ROUTE_ORIGIN` 互斥，且必须清空 `HIKARI_MIGRATION_ORIGIN`。两种入口都未设置时不会声明公网入口。
 
 ## 首次部署
 
@@ -38,12 +22,13 @@ npm test
 npx cf auth login
 npx cf d1 create --name hikari-api --primary-location-hint apac
 export HIKARI_D1_ID='<上一步返回的数据库 UUID>'
-export HIKARI_ROUTE_ORIGIN='https://api.example.com'
+unset HIKARI_ROUTE_ORIGIN HIKARI_MIGRATION_ORIGIN
+export HIKARI_CUSTOM_DOMAIN='api.example.com'
 export HIKARI_API_CORS_ORIGINS='https://blog.example.com'
 npx cf d1 migrations apply "$HIKARI_D1_ID"
 ```
 
-已有数据库直接使用其 UUID。切换旧站时按上节设置 `export HIKARI_MIGRATION_ORIGIN="$HIKARI_ROUTE_ORIGIN"`。独立部署请留空。需要高德时设置 `export HIKARI_ENABLE_AMAP=1` 并在机密文件中添加 `AMAP_KEY`。代理记录和 WAF 策略由站点管理员管理。默认关闭 workers.dev 和版本预览地址。
+已有数据库请跳过创建并使用原 UUID。需要高德时设置 `export HIKARI_ENABLE_AMAP=1` 并在机密文件中添加 `AMAP_KEY`。代理记录和 WAF 策略由站点管理员管理。默认关闭 workers.dev 和版本预览地址。
 
 首次部署时，在项目目录外创建只允许自己读取的 JSON 文件，填入下表中类型为 Secret 的值。示例中的占位符必须替换。不要将密钥放入 Git、命令行参数、日志或普通文本绑定。
 
@@ -59,7 +44,37 @@ npx cf deploy --dry-run
 npx cf deploy --secrets-file "$HOME/.config/hikari/secrets.json"
 ```
 
-后续部署前请核对数据库 ID、路由、允许的来源、是否启用高德及自定义选项，避免用默认值覆盖线上配置。已设置的机密可以沿用，使用 `npm run deploy` 发布代码。CI 仅构建和测试。
+## 后续发布与回滚
+
+已使用 Custom Domain 的实例无需重新创建数据库或绑定旧 Route。每次发布都要在发布环境中恢复原有配置，按上例设置 `HIKARI_CUSTOM_DOMAIN` 并取消两个旧变量。核对 `HIKARI_D1_ID`、`HIKARI_API_CORS_ORIGINS`、`HIKARI_ENABLE_AMAP` 和 `HIKARI_API_OPTIONS`，避免默认值覆盖线上配置。已设置的机密可以沿用。
+
+运行 `npm ci`、`npm run typecheck`、`npm test` 和 `npm run deploy -- --dry-run`。确认目标账户、域名及绑定正确，记录当前稳定版本后再执行 `npm run deploy`。CI 仅构建和测试。发布后检查手机上传和博客状态卡片，确认 D1 最新时间更新（查询见下文）。
+
+如需回滚，在 Worker 的 Deployments 中选择与当前 D1 结构和绑定兼容的稳定版本回滚。保留 Custom Domain，复核域名和机密，再检查上传和读取。版本回滚不会恢复 D1 数据。旧源站已下线时，移除域名或启用迁移变量都无法恢复服务。
+
+## 可选迁移模式（仍有旧源站）
+
+仅在需要通过 Workers Route 过渡时，用以下设置替换首次部署中的域名设置。已有上传密钥可跳过第 2 步。
+
+```bash
+unset HIKARI_CUSTOM_DOMAIN
+export HIKARI_ROUTE_ORIGIN='https://api.example.com'
+export HIKARI_MIGRATION_ORIGIN="$HIKARI_ROUTE_ORIGIN"
+```
+
+1. 在当前已代理的 HTTPS 域名上绑定 `https://api.example.com/hikari/*` 路由。保留原 DNS、源站、WAF 和客户端配置。将 `HIKARI_MIGRATION_ORIGIN` 设为同一来源 `https://api.example.com`，不带路径或结尾斜杠。仅用于同域 Workers Route。确认原服务强制鉴权并使用 HTTPS。
+2. 在 Worker 的 **Settings → Variables and Secrets** 中添加类型为 **Secret** 的变量。先添加可选的高德 Web 服务密钥 `AMAP_KEY`，再将手机当前的上传密钥填入 `HIKARI_API_UPLOAD_TOKEN`，不带 `Bearer `。保存并部署。若原服务配置了设备别名或自定义在线时长，请在切换前设置 `HIKARI_API_OPTIONS`。
+3. 等待一次自动上报或在手机上点击「立即上传」。在 D1 控制台运行下方查询，确认只有一行且最新时间随成功上传变化。通过博客查看状态卡片，检查隐私模式和位置显示。已有防火墙可能限制浏览器直接访问健康检查和状态接口。
+4. 确认正常后将 `HIKARI_MIGRATION_ORIGIN` 清空，并在后续部署中保持为空。确认源站不再需要后，再决定是否停止旧服务。Workers Route 需要保留代理 DNS 记录。
+
+```sql
+SELECT COUNT(*) AS rows, datetime(MAX(received_ms) / 1000, 'unixepoch') AS latest_utc
+FROM hikari_status;
+```
+
+过渡期内，仅当 D1 为空、上传密钥未设置且来源完全匹配时，Worker 才把上传交给旧服务鉴权。配置密钥后，错误密钥直接返回 401。首次成功写入前，状态读取仍走旧服务。第一条记录写入后，上传和读取均由 Worker 处理，缺少密钥或存储故障返回 503。普通独立部署留空过渡来源，空库返回离线状态。
+
+仅在旧 Docker 源站仍可用时才能按此方式回退，先确认旧服务、密钥及隐私设置可用。将当前状态安全同步到旧服务或清空旧状态，再移除这条 Worker 路由。切换后旧服务不会继续接收副本，直接回退可能重新展示过期数据。
 
 ## 配置与数据处理
 
@@ -97,7 +112,7 @@ npx cf deploy --secrets-file "$HOME/.config/hikari/secrets.json"
 
 ```bash
 export HIKARI_D1_ID='00000000-0000-4000-8000-000000000001'
-unset HIKARI_MIGRATION_ORIGIN HIKARI_ROUTE_ORIGIN
+unset HIKARI_CUSTOM_DOMAIN HIKARI_MIGRATION_ORIGIN HIKARI_ROUTE_ORIGIN
 npx cf d1 migrations apply "$HIKARI_D1_ID" --local
 npm run dev
 ```
